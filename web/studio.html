@@ -639,12 +639,15 @@
       justify-content: space-between;
       gap: 14px;
       cursor: pointer;
-      transition: background-color 0.2s ease;
+      outline: 1.5px dashed var(--muted);
+      outline-offset: -1.5px;
+      transition: background-color 0.2s ease, outline-color 0.2s ease;
     }
 
     .dropzone:hover,
-    .dropzone.dragover {
+    .dropzone:focus-visible {
       background: var(--elev);
+      outline-color: var(--accent);
     }
 
     .dropzone-title {
@@ -737,24 +740,120 @@
       background: #8a8a8a;
     }
 
-    .stage-layer {
-      transform-origin: center center;
-      will-change: transform;
+    /* Viewer: canvases that redraw at the exact zoom level (no stretched bitmaps). */
+    .vp-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+    .vp-canvas[hidden] { display: none; }
+    .viewport:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* Nothing in the UI should get selected by accident while panning or clicking.
+       Only things people really copy stay selectable. */
+    body { -webkit-user-select: none; user-select: none; }
+    .code-box, input, textarea, select, .stat-val, .swatch, .toast {
+      -webkit-user-select: text;
+      user-select: text;
+    }
+    .viewport, .vp-canvas, .busy-overlay { -webkit-touch-callout: none; -webkit-user-drag: none; }
+
+    .empty-drop {
+      all: unset;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: calc(100% - 24px);
+      height: calc(100% - 24px);
+      border: 2px dashed var(--muted);
+      border-radius: 10px;
+      color: var(--text-alt);
+      text-align: center;
+      cursor: pointer;
+      font-size: 13px;
+      transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+    }
+    .empty-drop[hidden] { display: none; }
+    .empty-drop:hover, .empty-drop:focus-visible { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+    .empty-drop strong { font-size: 15px; color: var(--text); }
+    .empty-drop small { color: var(--muted); }
+
+    .drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
       display: flex;
       align-items: center;
       justify-content: center;
+      background: color-mix(in srgb, var(--bg) 80%, transparent);
+      -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(6px);
       pointer-events: none;
     }
-
-    .stage-layer img,
-    .stage-layer svg {
-      max-width: 100%;
-      max-height: 380px;
-      width: auto;
-      height: auto;
-      display: block;
-      image-rendering: pixelated;
+    .drop-overlay[hidden] { display: none; }
+    .drop-overlay::before {
+      content: "";
+      position: absolute;
+      inset: 14px;
+      border: 3px dashed var(--accent);
+      border-radius: 22px;
     }
+    .drop-card { text-align: center; color: var(--text); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .drop-card svg { width: 56px; height: 56px; color: var(--accent); }
+    .drop-card strong { font-size: 22px; font-weight: 630; font-variation-settings: "wght" 630; }
+    .drop-card span { color: var(--text-alt); font-size: 13px; }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      z-index: 210;
+      max-width: min(92vw, 520px);
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: var(--text);
+      color: var(--bg);
+      font-size: 13px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+    }
+    .toast[hidden] { display: none; }
+
+    .perf { gap: 8px; }
+    .perf-hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
+    .run-note { margin-right: 8px; color: var(--accent); }
+    .vp-canvas.dim { opacity: 0.35; transition: opacity 0.15s; }
+    .busy-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text);
+      cursor: default;
+      z-index: 2;
+    }
+    .busy-overlay[hidden] { display: none; }
+    .busy-sub { font-size: 11px; color: var(--text-alt); }
+    .spinner {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 3px solid var(--muted);
+      border-top-color: var(--accent);
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
 
     .stats-grid {
       display: grid;
@@ -877,6 +976,14 @@
 </head>
 
 <body>
+  <div class="drop-overlay" id="dropOverlay" hidden aria-hidden="true">
+    <div class="drop-card">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      <strong>Drop an image to vectorize</strong>
+      <span>PNG, JPEG, WebP, GIF or BMP. It stays on your device.</span>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <div class="page">
     <header class="topbar">
       <a class="brand" href="/" aria-label="Rustorizer home">
@@ -927,6 +1034,21 @@
           <button class="btn btn-secondary btn-sm" id="presetGradient" type="button">Gradient</button>
           <button class="btn btn-secondary btn-sm" id="presetPhoto" type="button">Photo</button>
           <button class="btn btn-secondary btn-sm" id="presetLine" type="button">Line art</button>
+        </div>
+
+        <div class="field perf">
+          <label for="maxDimSel">Max input size (longest side)</label>
+          <div class="select-wrap">
+            <select id="maxDimSel">
+              <option value="512">512 px (fastest)</option>
+              <option value="1024" selected>1024 px (default)</option>
+              <option value="2048">2048 px</option>
+              <option value="4096">4096 px (slow)</option>
+              <option value="0">Original (can be very slow)</option>
+            </select>
+          </div>
+          <label class="check-item">Auto-update when settings change <input id="autoChk" type="checkbox" checked></label>
+          <small class="perf-hint">Larger images take much longer and produce much bigger SVGs. Auto-update turns itself off after a slow run.</small>
         </div>
 
         <div class="field-row">
@@ -1047,8 +1169,8 @@
       <main class="main-stack">
         <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload PNG or raster image">
           <div>
-            <div class="dropzone-title" id="fileTitle">Drop a PNG, JPEG, or WebP here, or click to pick</div>
-            <div class="dropzone-sub" id="fileSub">Runs locally against POST /v1/vectorize</div>
+            <div class="dropzone-title" id="fileTitle">Drop an image anywhere on this page, or click to choose</div>
+            <div class="dropzone-sub" id="fileSub">PNG, JPEG, WebP, GIF, BMP · you can also paste with Ctrl+V</div>
           </div>
           <button class="btn btn-secondary" type="button" id="pickBtn">Choose file</button>
           <input id="fileInput" class="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp">
@@ -1062,6 +1184,7 @@
             <span class="pill" id="zoomLbl">100%</span>
           </div>
           <div class="actions">
+            <button class="btn btn-ghost btn-sm" id="aaBtn" type="button" title="Anti-aliasing of the SVG preview (Sharp = hard pixel edges)">Edges: Smooth</button>
             <button class="btn btn-ghost btn-sm" id="bgModeBtn" type="button">BG: Auto</button>
             <button class="btn btn-secondary btn-sm" id="palBtn" type="button" disabled>Suggest palettes</button>
           </div>
@@ -1073,20 +1196,28 @@
               <strong>Original</strong>
               <span id="rasterDims">-</span>
             </div>
-            <div class="viewport" id="rasterVp">
-              <div class="stage-layer" id="rasterLayer">
-                <span class="placeholder">No image yet</span>
-              </div>
+            <div class="viewport" id="rasterVp" tabindex="0" role="img" aria-label="Original image. Drag to pan, scroll to zoom, double-click to reset.">
+              <canvas class="vp-canvas" id="rasterCanvas" hidden></canvas>
+              <button class="empty-drop" id="emptyDrop" type="button">
+                <strong>Drop an image here</strong>
+                <span>or click to choose a file</span>
+                <small>Everything runs in your browser</small>
+              </button>
             </div>
           </div>
           <div class="stage-card">
             <div class="stage-head">
               <strong>SVG</strong>
-              <span id="svgDims">-</span>
+              <span><span id="runNote" class="run-note" role="status" aria-live="polite"></span><span id="svgDims">-</span></span>
             </div>
-            <div class="viewport" id="svgVp">
-              <div class="stage-layer" id="svgLayer">
-                <span class="placeholder">Output appears here</span>
+            <div class="viewport" id="svgVp" aria-busy="false" tabindex="0" role="img" aria-label="Vectorized result. Drag to pan, scroll to zoom, double-click to reset.">
+              <canvas class="vp-canvas" id="svgCanvas" hidden></canvas>
+              <span class="placeholder" id="svgPh">Output appears here</span>
+              <div class="busy-overlay" id="busyOverlay" hidden role="status">
+                <div class="spinner" aria-hidden="true"></div>
+                <div>Vectorizing… <strong id="busyTime">0.0 s</strong></div>
+                <div class="busy-sub">Runs in the background, the page stays usable.</div>
+                <button class="btn btn-secondary btn-sm" id="busyCancel" type="button">Cancel</button>
               </div>
             </div>
           </div>
@@ -1146,11 +1277,21 @@
     const dec = new TextDecoder();
     function put(b) { const p = x.alloc(b.length); new Uint8Array(x.memory.buffer, p, b.length).set(b); return p; }
     function take() { return dec.decode(new Uint8Array(x.memory.buffer, x.result_ptr(), x.result_len())); }
-    onmessage = async (e) => {
+    // Only send what the page needs (parsing/trimming here keeps the UI thread free).
+    function slim(d) {
+      const doc = d.document;
+      return {
+        svg: doc.svg, width: doc.width, height: doc.height, viewbox: doc.viewbox,
+        segs: doc.layers.reduce((a, l) => a + l.paths.reduce((s, p) => s + p.segment_count, 0), 0),
+        colors: d.colors.map((g) => ({ fill: g.fill, area_pct: g.area_pct })),
+        detected_category: d.detected_category || null, timings: d.timings,
+      };
+    }
+    onmessage = (e) => {
       const m = e.data;
       try {
         if (m.cmd === "init") {
-          x = (await WebAssembly.instantiate(m.wasm, {})).instance.exports;
+          x = new WebAssembly.Instance(m.module, {}).exports; // synchronous: keeps message order
           x.version();
           postMessage({ id: m.id, ok: true, json: take() });
           return;
@@ -1163,7 +1304,15 @@
           st = m.cmd === "palettes" ? x.palettes(ip, m.bytes.length, ap, aux.length)
                                     : x.vectorize(ip, m.bytes.length, ap, aux.length);
         } finally { x.dealloc(ip, m.bytes.length); x.dealloc(ap, aux.length); }
-        postMessage({ id: m.id, ok: st === 0, json: take(), ms: performance.now() - t0 });
+        const ms = performance.now() - t0;
+        const raw = take();
+        if (st === 0 && m.cmd === "vectorize") {
+          const d = slim(JSON.parse(raw));
+          d.timings.total_ms = ms; // wasm has no clock of its own
+          postMessage({ id: m.id, ok: true, data: d });
+        } else {
+          postMessage({ id: m.id, ok: st === 0, json: raw });
+        }
       } catch (err) {
         postMessage({ id: m.id, ok: false, json: JSON.stringify({ error: "engine crashed: " + err.message }) });
       }
@@ -1186,6 +1335,15 @@
       bgLabels: ["Auto", "White", "Dark", "Gray"],
       bgIdx: 0,
       busy: false,
+      settleTimer: null,
+      runId: 0,
+      debounce: null,
+      svgUrl: null,
+      svgData: null,
+      svgToken: 0,
+      rasterToken: 0,
+      crispEdges: false,
+      palLabel: "Suggest palettes",
     };
 
     const el = (id) => document.getElementById(id);
@@ -1199,12 +1357,17 @@
     }
 
     // ---- Engine: in-browser WebAssembly (preferred) or HTTP API (fallback) ----
+    // wasm runs in a Web Worker so the page stays responsive. A running job cannot be
+    // interrupted from inside wasm, so cancelling terminates the worker; the next job
+    // starts a fresh one (cheap: the module is compiled only once).
     const Engine = {
       mode: "api",
       version: "",
+      module: null,
       worker: null,
       seq: 0,
       pending: new Map(),
+      abort: null,
       async loadWasmBytes() {
         const inline = document.getElementById("engine-wasm-b64").textContent.trim();
         if (inline) {
@@ -1217,58 +1380,98 @@
         if (!res.ok || /html/.test(res.headers.get("content-type") || "")) throw new Error("no wasm");
         return new Uint8Array(await res.arrayBuffer());
       },
+      ensureWorker() {
+        if (this.worker) return;
+        const src = document.getElementById("engine-worker").textContent;
+        const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+        this.worker = new Worker(url);
+        URL.revokeObjectURL(url);
+        this.worker.onmessage = (e) => {
+          const p = this.pending.get(e.data.id);
+          if (p) { this.pending.delete(e.data.id); p.resolve(e.data); }
+        };
+        this.worker.postMessage({ cmd: "init", module: this.module, id: 0 });
+      },
       async init() {
         try {
-          const wasm = await this.loadWasmBytes();
-          const src = document.getElementById("engine-worker").textContent;
-          this.worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
-          this.worker.onmessage = (e) => {
-            const p = this.pending.get(e.data.id);
-            if (p) { this.pending.delete(e.data.id); p(e.data); }
-          };
-          const r = await this.call({ cmd: "init", wasm });
+          this.module = await WebAssembly.compile(await this.loadWasmBytes());
+          const r = await this.call({ cmd: "init", module: this.module });
           if (!r.ok) throw new Error("init failed");
           this.version = r.json;
           this.mode = "wasm";
         } catch {
           this.mode = "api";
-          if (this.worker) { this.worker.terminate(); this.worker = null; }
+          this.cancel();
         }
       },
       call(msg) {
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
+          this.ensureWorker();
           const id = ++this.seq;
-          this.pending.set(id, resolve);
+          this.pending.set(id, { resolve, reject });
           this.worker.postMessage({ ...msg, id });
         });
       },
-      // Both return the same JSON shape as POST /v1/vectorize and /v1/palettes.
+      // Abort whatever is running. Pending calls reject with Error("cancelled").
+      cancel() {
+        if (this.worker) { this.worker.terminate(); this.worker = null; }
+        if (this.abort) { this.abort.abort(); this.abort = null; }
+        for (const p of this.pending.values()) p.reject(new Error("cancelled"));
+        this.pending.clear();
+      },
+      // Optionally shrink big inputs: cost grows quickly with pixel count.
+      async prepare(file, maxDim) {
+        if (!maxDim) return { blob: file, note: "" };
+        try {
+          const bmp = await createImageBitmap(file);
+          const big = Math.max(bmp.width, bmp.height);
+          if (big <= maxDim) { bmp.close(); return { blob: file, note: "" }; }
+          const k = maxDim / big;
+          const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+          const c = document.createElement("canvas");
+          c.width = w; c.height = h;
+          const g = c.getContext("2d");
+          g.imageSmoothingQuality = "high";
+          g.drawImage(bmp, 0, 0, w, h);
+          const note = `downscaled from ${bmp.width}×${bmp.height}`;
+          bmp.close();
+          const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+          return blob ? { blob, note } : { blob: file, note: "" };
+        } catch {
+          return { blob: file, note: "" };
+        }
+      },
+      // Both modes resolve to the same slim shape (see `slim` in the worker).
       async vectorize(file, options) {
         if (this.mode === "wasm") {
           const bytes = new Uint8Array(await file.arrayBuffer());
           const r = await this.call({ cmd: "vectorize", bytes, aux: JSON.stringify(options) });
-          const data = JSON.parse(r.json);
-          if (!r.ok) throw new Error(data.error || "Vectorize failed");
-          data.timings.total_ms = r.ms; // wasm has no clock of its own
-          return data;
+          if (!r.ok) throw new Error(JSON.parse(r.json).error || "Vectorize failed");
+          return r.data;
         }
+        this.abort = new AbortController();
         const fd = new FormData();
         fd.append("file", file);
         fd.append("options", JSON.stringify(options));
-        const res = await fetch("/v1/vectorize", { method: "POST", body: fd });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Vectorize failed");
-        return data;
+        const res = await fetch("/v1/vectorize", { method: "POST", body: fd, signal: this.abort.signal })
+          .catch((e) => { throw e.name === "AbortError" ? new Error("cancelled") : e; });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || "Vectorize failed");
+        return {
+          svg: d.document.svg, width: d.document.width, height: d.document.height, viewbox: d.document.viewbox,
+          segs: d.document.layers.reduce((a, l) => a + l.paths.reduce((s, p) => s + p.segment_count, 0), 0),
+          colors: d.colors.map((g) => ({ fill: g.fill, area_pct: g.area_pct })),
+          detected_category: d.detected_category || null, timings: d.timings,
+        };
       },
       async palettes(file, counts) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
         if (this.mode === "wasm") {
-          const bytes = new Uint8Array(await file.arrayBuffer());
           const r = await this.call({ cmd: "palettes", bytes, aux: JSON.stringify(counts) });
           const data = JSON.parse(r.json);
           if (!r.ok) throw new Error(data.error || "Failed to generate palettes");
           return data;
         }
-        const bytes = new Uint8Array(await file.arrayBuffer());
         let bin = "";
         const chunk = 0x8000;
         for (let i = 0; i < bytes.length; i += chunk) {
@@ -1289,7 +1492,7 @@
       await Engine.init();
       if (Engine.mode === "wasm") {
         el("healthPill").textContent = "In-browser engine (WASM) · v" + Engine.version;
-        el("fileSub").textContent = "Runs entirely in your browser, nothing is uploaded";
+        if (!state.file) el("fileSub").textContent = "Runs entirely in your browser, nothing is uploaded · PNG, JPEG, WebP, GIF, BMP · Ctrl+V to paste";
         return;
       }
       try {
@@ -1333,11 +1536,57 @@
       return opts;
     }
 
+    // ---- Viewer: both panes are canvases that share one pan/zoom ----
+    // Drawing into a canvas at the real zoom level keeps vector edges crisp (the browser
+    // re-renders the SVG at that size instead of stretching a small bitmap), and nothing
+    // in the viewer is selectable or draggable.
+    const ZOOM_MIN = 0.2, ZOOM_MAX = 32;
+    const panes = {
+      raster: { vp: el("rasterVp"), canvas: el("rasterCanvas"), ph: el("emptyDrop"), img: null, w: 0, h: 0, vector: false },
+      svg: { vp: el("svgVp"), canvas: el("svgCanvas"), ph: el("svgPh"), img: null, w: 0, h: 0, vector: true },
+    };
+    let redrawQueued = false;
+
+    function requestRedraw() {
+      if (redrawQueued) return;
+      redrawQueued = true;
+      requestAnimationFrame(() => {
+        redrawQueued = false;
+        Object.values(panes).forEach(drawPane);
+      });
+    }
+
+    function drawPane(p) {
+      const c = p.canvas;
+      const cw = c.clientWidth, ch = c.clientHeight;
+      if (!p.img || !cw || !ch) return;
+      const dpr = window.devicePixelRatio || 1;
+      const bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
+      if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
+      const g = c.getContext("2d");
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, bw, bh);
+      const pad = 12;
+      const fit = Math.max(0.0001, Math.min((cw - 2 * pad) / p.w, (ch - 2 * pad) / p.h));
+      const s = fit * state.scale;
+      const dw = p.w * s, dh = p.h * s;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // Photos: hard pixels when enlarged (every pixel visible), smooth when shrunk.
+      g.imageSmoothingEnabled = p.vector ? true : s * dpr < 1;
+      g.imageSmoothingQuality = "high";
+      g.drawImage(p.img, (cw - dw) / 2 + state.tx, (ch - dh) / 2 + state.ty, dw, dh);
+    }
+
+    function setPaneImage(p, img, w, h) {
+      p.img = img; p.w = w; p.h = h;
+      p.canvas.hidden = false;
+      p.ph.hidden = true;
+      requestRedraw();
+    }
+
     function applyTransform() {
-      const t = `translate(${state.tx.toFixed(1)}px, ${state.ty.toFixed(1)}px) scale(${state.scale.toFixed(3)})`;
-      el("rasterLayer").style.transform = t;
-      el("svgLayer").style.transform = t;
       el("zoomLbl").textContent = Math.round(state.scale * 100) + "%";
+      requestRedraw();
     }
 
     function resetView() {
@@ -1347,58 +1596,181 @@
       applyTransform();
     }
 
+    // Zoom around a point given relative to the viewport centre.
+    function zoomAt(factor, px = 0, py = 0) {
+      const s1 = state.scale;
+      const s2 = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, s1 * factor));
+      const k = s2 / s1;
+      state.tx = px + (state.tx - px) * k;
+      state.ty = py + (state.ty - py) * k;
+      state.scale = s2;
+      applyTransform();
+    }
+
     function bindViewport(vp) {
-      let drag = null;
+      const pts = new Map();
+      let pinch = null;
+      const centre = () => { const r = vp.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+      const pinchState = () => {
+        const [a, b] = [...pts.values()];
+        return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+      };
       vp.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0) return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        e.preventDefault(); // no text/image selection, no native drag
+        vp.focus({ preventScroll: true });
         vp.setPointerCapture(e.pointerId);
+        pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
         vp.classList.add("dragging");
-        drag = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
+        if (pts.size === 2) pinch = pinchState();
       });
       vp.addEventListener("pointermove", (e) => {
-        if (!drag) return;
-        state.tx = drag.tx + (e.clientX - drag.x);
-        state.ty = drag.ty + (e.clientY - drag.y);
-        applyTransform();
+        const p = pts.get(e.pointerId);
+        if (!p) return;
+        if (pts.size === 1) {
+          state.tx += e.clientX - p.x;
+          state.ty += e.clientY - p.y;
+          p.x = e.clientX; p.y = e.clientY;
+          applyTransform();
+        } else if (pts.size === 2 && pinch) {
+          p.x = e.clientX; p.y = e.clientY;
+          const n = pinchState(), c = centre();
+          state.tx += n.mx - pinch.mx;
+          state.ty += n.my - pinch.my;
+          zoomAt(n.d / pinch.d, n.mx - c.x, n.my - c.y);
+          pinch = n;
+        }
       });
-      const end = () => {
-        drag = null;
-        vp.classList.remove("dragging");
+      const end = (e) => {
+        pts.delete(e.pointerId);
+        if (pts.size < 2) pinch = null;
+        if (!pts.size) vp.classList.remove("dragging");
       };
       vp.addEventListener("pointerup", end);
       vp.addEventListener("pointercancel", end);
+      vp.addEventListener("dblclick", (e) => { e.preventDefault(); resetView(); });
+      vp.addEventListener("dragstart", (e) => e.preventDefault());
       vp.addEventListener("wheel", (e) => {
         e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-        state.scale = Math.max(0.2, Math.min(24, state.scale * factor));
-        applyTransform();
+        const c = centre();
+        zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - c.x, e.clientY - c.y);
       }, { passive: false });
+      vp.addEventListener("keydown", (e) => {
+        const step = 40;
+        const k = e.key;
+        if (k === "+" || k === "=") zoomAt(1.25);
+        else if (k === "-" || k === "_") zoomAt(1 / 1.25);
+        else if (k === "0") resetView();
+        else if (k === "ArrowLeft") { state.tx += step; applyTransform(); }
+        else if (k === "ArrowRight") { state.tx -= step; applyTransform(); }
+        else if (k === "ArrowUp") { state.ty += step; applyTransform(); }
+        else if (k === "ArrowDown") { state.ty -= step; applyTransform(); }
+        else return;
+        e.preventDefault();
+      });
+      new ResizeObserver(requestRedraw).observe(vp);
+    }
+    window.addEventListener("resize", requestRedraw);
+
+    // The SVG preview is drawn from an <img> built from the result (decoded off the main thread).
+    function showSvg() {
+      const d = state.svgData;
+      if (!d) return;
+      const markup = state.crispEdges ? d.svg.replace(/<svg\b/, '<svg shape-rendering="crispEdges"') : d.svg;
+      const url = URL.createObjectURL(new Blob([markup], { type: "image/svg+xml" }));
+      const im = new Image();
+      const token = ++state.svgToken;
+      im.onload = () => {
+        if (token !== state.svgToken) { URL.revokeObjectURL(url); return; }
+        if (state.svgUrl) URL.revokeObjectURL(state.svgUrl);
+        state.svgUrl = url;
+        setPaneImage(panes.svg, im, d.width, d.height);
+      };
+      im.onerror = () => URL.revokeObjectURL(url);
+      im.src = url;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      el("toast").textContent = msg;
+      el("toast").hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el("toast").hidden = true; }, 4500);
+    }
+
+    // ---- Running jobs: latest wins, visible progress, cancellable ----
+    const SLOW_MS = 4000; // a run slower than this switches auto-update off
+    const SVG_CODE_PREVIEW = 100000; // chars shown in the code box; Copy/Download use the full SVG
+    let busyTimer = null;
+
+    function setBusy(on) {
+      state.busy = on;
+      el("busyOverlay").hidden = !on;
+      el("svgVp").setAttribute("aria-busy", on ? "true" : "false");
+      el("svgCanvas").classList.toggle("dim", on);
+      clearInterval(busyTimer);
+      if (on) {
+        const t0 = performance.now();
+        el("busyTime").textContent = "0.0 s";
+        busyTimer = setInterval(() => {
+          el("busyTime").textContent = ((performance.now() - t0) / 1000).toFixed(1) + " s";
+        }, 100);
+        el("runBtn").disabled = false;
+        el("runBtn").textContent = "Cancel";
+      } else {
+        el("runBtn").disabled = !state.file;
+        el("runBtn").textContent = "Run";
+      }
+    }
+
+    function cancelRun(note) {
+      clearTimeout(state.debounce);
+      state.runId++;
+      Engine.cancel();
+      setBusy(false);
+      el("runNote").textContent = note || "";
+    }
+
+    // Settings changed: re-run after a short pause, dropping any job that is still going.
+    function scheduleRun() {
+      if (!state.file) return;
+      if (!el("autoChk").checked) {
+        el("runNote").textContent = "Settings changed, press Run";
+        return;
+      }
+      if (state.busy) cancelRun();
+      el("runNote").textContent = "Updating…";
+      clearTimeout(state.debounce);
+      state.debounce = setTimeout(vectorizeFile, 450);
     }
 
     async function vectorizeFile() {
-      if (!state.file || state.busy) return;
-      state.busy = true;
-      el("runBtn").disabled = true;
-      el("runBtn").textContent = "Processing…";
-
+      if (!state.file) return;
+      clearTimeout(state.debounce);
+      Engine.cancel();
+      const run = ++state.runId;
+      el("runNote").textContent = "";
+      setBusy(true);
+      const started = performance.now();
       try {
-        const data = await Engine.vectorize(state.file, readOptions());
+        const { blob, note } = await Engine.prepare(state.file, parseInt(el("maxDimSel").value, 10) || 0);
+        if (run !== state.runId) return;
+        const data = await Engine.vectorize(blob, readOptions());
+        if (run !== state.runId) return;
 
-        const doc = data.document;
-        state.lastSvg = doc.svg;
-        el("svgLayer").innerHTML = doc.svg;
+        state.lastSvg = data.svg;
+        state.svgData = { svg: data.svg, width: data.width, height: data.height };
+        showSvg();
+
         const catLabel = data.detected_category ? ` · ${data.detected_category.replace(/_/g, " ")}` : "";
-        el("svgDims").textContent = `${doc.width}×${doc.height} (${doc.viewbox})${catLabel}`;
-
-        const segs = doc.layers.reduce(
-          (acc, l) => acc + l.paths.reduce((s, p) => s + p.segment_count, 0),
-          0
-        );
+        el("svgDims").textContent = `${data.width}×${data.height} (${data.viewbox})${catLabel}`;
         el("statMs").textContent = data.timings.total_ms.toFixed(1) + " ms";
         el("statColors").textContent = String(data.colors.length);
-        el("statSegs").textContent = String(segs);
-        el("statBytes").textContent = doc.svg.length.toLocaleString() + " B";
-        el("svgCode").textContent = doc.svg;
+        el("statSegs").textContent = String(data.segs);
+        el("statBytes").textContent = data.svg.length.toLocaleString() + " B";
+        el("svgCode").textContent = data.svg.length > SVG_CODE_PREVIEW
+          ? data.svg.slice(0, SVG_CODE_PREVIEW) + `\n… (preview, first ${SVG_CODE_PREVIEW.toLocaleString()} of ${data.svg.length.toLocaleString()} characters; use Copy or Download for the full SVG)`
+          : data.svg;
         el("copyBtn").disabled = false;
         el("copyBtn").classList.remove("copied");
         el("downloadBtn").disabled = false;
@@ -1415,19 +1787,27 @@
           item.appendChild(document.createTextNode(`${g.fill} · ${g.area_pct.toFixed(1)}%`));
           sw.appendChild(item);
         });
+
+        let msg = note;
+        if (performance.now() - started > SLOW_MS && el("autoChk").checked) {
+          el("autoChk").checked = false;
+          msg = (msg ? msg + ". " : "") + "Slow run: auto-update switched off, press Run to apply changes";
+        }
+        el("runNote").textContent = msg;
       } catch (err) {
+        if (run !== state.runId || err.message === "cancelled") return;
         el("svgCode").textContent = "Error: " + err.message;
         el("copyBtn").disabled = true;
+        el("runNote").textContent = "Failed";
       } finally {
-        state.busy = false;
-        el("runBtn").disabled = !state.file;
-        el("runBtn").textContent = "Run";
+        if (run === state.runId) setBusy(false);
       }
     }
 
     async function loadPaletteCandidates() {
       if (!state.file) return;
       el("palBtn").disabled = true;
+      el("palBtn").textContent = "Analyzing…";
       try {
         const data = await Engine.palettes(state.file, [2, 4, 8, 12, 16]);
         const row = el("candRow");
@@ -1445,9 +1825,10 @@
           row.appendChild(b);
         });
       } catch (err) {
-        el("candRow").textContent = "Palette error: " + err.message;
+        if (err.message !== "cancelled") el("candRow").textContent = "Palette error: " + err.message;
       } finally {
         el("palBtn").disabled = false;
+        el("palBtn").textContent = state.palLabel;
       }
     }
 
@@ -1463,37 +1844,86 @@
       if (state.rasterUrl) URL.revokeObjectURL(state.rasterUrl);
       state.rasterUrl = URL.createObjectURL(file);
       const img = new Image();
+      const token = ++state.rasterToken;
       img.onload = () => {
+        if (token !== state.rasterToken) return;
         el("rasterDims").textContent = `${img.naturalWidth}×${img.naturalHeight} px`;
+        setPaneImage(panes.raster, img, img.naturalWidth, img.naturalHeight);
       };
       img.src = state.rasterUrl;
-      el("rasterLayer").innerHTML = "";
-      el("rasterLayer").appendChild(img);
       el("runBtn").disabled = false;
       el("palBtn").disabled = false;
       resetView();
       vectorizeFile();
     }
 
+    // ---- Opening files: picker, drop anywhere on the page, paste ----
+    const MAX_FILE_BYTES = 40 * 1024 * 1024;
+    const isImageFile = (f) => /^image\/(png|jpe?g|webp|gif|bmp)$/.test(f.type) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name);
+
+    async function openFile(file) {
+      if (!file) return;
+      if (!isImageFile(file)) { showToast(`"${file.name}" is not a supported image (PNG, JPEG, WebP, GIF, BMP).`); return; }
+      if (file.size > MAX_FILE_BYTES) { showToast(`"${file.name}" is too large (max ${MAX_FILE_BYTES / 1048576} MB).`); return; }
+      try { (await createImageBitmap(file)).close(); }
+      catch { showToast(`"${file.name}" could not be read as an image.`); return; }
+      setFile(file);
+    }
+
     const dz = el("dropzone");
     const fi = el("fileInput");
-    dz.addEventListener("click", () => fi.click());
-    dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fi.click(); } });
-    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
-    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
-    dz.addEventListener("drop", (e) => {
-      e.preventDefault();
-      dz.classList.remove("dragover");
-      if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
-    });
-    fi.addEventListener("change", () => { if (fi.files[0]) setFile(fi.files[0]); });
+    const pickFile = () => fi.click();
+    dz.addEventListener("click", pickFile);
+    dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickFile(); } });
+    el("emptyDrop").addEventListener("click", pickFile);
+    fi.addEventListener("change", () => { openFile(fi.files[0]); fi.value = ""; });
 
-    el("runBtn").addEventListener("click", vectorizeFile);
+    // The whole page is the drop target. Without these handlers a missed drop would
+    // make the browser navigate away to the dropped file.
+    let dragDepth = 0;
+    const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+    const hideDrop = () => { dragDepth = 0; el("dropOverlay").hidden = true; };
+    window.addEventListener("dragenter", (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth++;
+      el("dropOverlay").hidden = false;
+    });
+    window.addEventListener("dragover", (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    });
+    window.addEventListener("dragleave", (e) => {
+      if (!hasFiles(e)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (!dragDepth) el("dropOverlay").hidden = true;
+    });
+    window.addEventListener("drop", (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      hideDrop();
+      const files = Array.from(e.dataTransfer.files);
+      if (!files.length) return;
+      const img = files.find(isImageFile) || files[0];
+      if (files.length > 1) showToast("Several files dropped, using the first image.");
+      openFile(img);
+    });
+    window.addEventListener("dragend", hideDrop);
+    window.addEventListener("blur", hideDrop);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideDrop(); });
+    document.addEventListener("paste", (e) => {
+      const item = Array.from(e.clipboardData?.items || []).find((i) => i.kind === "file" && i.type.startsWith("image/"));
+      if (item) { e.preventDefault(); openFile(item.getAsFile()); }
+    });
+
+    el("runBtn").addEventListener("click", () => (state.busy ? cancelRun("Cancelled") : vectorizeFile()));
+    el("busyCancel").addEventListener("click", () => cancelRun("Cancelled"));
     el("palBtn").addEventListener("click", loadPaletteCandidates);
     el("clearCustomPalBtn").addEventListener("click", () => {
       state.customPalette = null;
       el("clearCustomPalBtn").disabled = true;
-      vectorizeFile();
+      scheduleRun();
     });
     el("downloadBtn").addEventListener("click", () => {
       if (!state.lastSvg) return;
@@ -1549,8 +1979,13 @@
       });
       el("bgModeBtn").textContent = "BG: " + state.bgLabels[state.bgIdx];
     });
-    el("zoomInBtn").addEventListener("click", () => { state.scale = Math.min(24, state.scale * 1.25); applyTransform(); });
-    el("zoomOutBtn").addEventListener("click", () => { state.scale = Math.max(0.2, state.scale / 1.25); applyTransform(); });
+    el("zoomInBtn").addEventListener("click", () => zoomAt(1.25));
+    el("zoomOutBtn").addEventListener("click", () => zoomAt(1 / 1.25));
+    el("aaBtn").addEventListener("click", () => {
+      state.crispEdges = !state.crispEdges;
+      el("aaBtn").textContent = "Edges: " + (state.crispEdges ? "Sharp" : "Smooth");
+      showSvg();
+    });
     el("zoomResetBtn").addEventListener("click", resetView);
 
     function setRangeFill(inp) {
@@ -1584,7 +2019,7 @@
       el("gradSel").value = p.grad;
       el("mrfChk").checked = p.mrf;
       syncRanges();
-      if (state.file) vectorizeFile();
+      scheduleRun();
     }
     el("presetClipart").addEventListener("click", () => applyPreset({ model: "clipart", algo: "overlap", overlap: 2, tol: 18, minArea: 5, deAa: "smart", noise: "off", grad: "off", mrf: true }));
     el("presetGradient").addEventListener("click", () => applyPreset({ model: "photo", algo: "overlap", overlap: 2, tol: 22, minArea: 4, deAa: "off", noise: "off", grad: "on", mrf: true }));
@@ -1592,7 +2027,11 @@
     el("presetLine").addEventListener("click", () => applyPreset({ model: "drawing", algo: "overlap", overlap: 3, tol: 20, minArea: 5, deAa: "smart", noise: "off", grad: "off", mrf: true }));
 
     document.querySelectorAll("aside select, aside input").forEach((inp) => {
-      inp.addEventListener("change", () => { if (state.file) vectorizeFile(); });
+      if (inp.id !== "autoChk") inp.addEventListener("change", scheduleRun);
+    });
+    el("autoChk").addEventListener("change", () => {
+      if (el("autoChk").checked) scheduleRun();
+      else { clearTimeout(state.debounce); el("runNote").textContent = ""; }
     });
 
     bindViewport(el("rasterVp"));
