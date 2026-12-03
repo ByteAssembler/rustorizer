@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use rayon::prelude::*;
+use crate::par::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::color::{build_5bit_histogram, ciede2000, rgb_to_lab, BucketEntry, Lab, Rgb8};
@@ -178,7 +178,7 @@ pub fn quantize_image_with_detection(
     let mut pal_counts = vec![0u32; initial_palette.len()];
     let p_len = initial_palette.len();
     let chunk_size = if n >= 32_768 {
-        (n / rayon::current_num_threads().max(2)).clamp(8192, 65536)
+        (n / crate::par::current_num_threads().max(2)).clamp(8192, 65536)
     } else {
         n.max(1)
     };

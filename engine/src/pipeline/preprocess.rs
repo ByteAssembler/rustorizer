@@ -1,5 +1,5 @@
 use image::RgbaImage;
-use rayon::prelude::*;
+use crate::par::prelude::*;
 
 use crate::color::{ciede2000, Rgb8};
 use crate::config::{CropRect, DeAntialiasing, DrawingThresholds, GradientFit, Model, NoiseReduction, VectorizeConfig};

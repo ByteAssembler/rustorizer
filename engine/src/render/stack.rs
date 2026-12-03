@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use rayon::prelude::*;
+use crate::par::prelude::*;
 
 use crate::centerline::trace_centerline_mask;
 use crate::circle::detect_primitive_from_raw;

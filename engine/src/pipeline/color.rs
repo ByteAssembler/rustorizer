@@ -1,7 +1,7 @@
 use std::f32::consts::PI;
 use std::sync::LazyLock;
 
-use rayon::prelude::*;
+use crate::par::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -328,7 +328,7 @@ pub fn build_5bit_histogram(rgba: &[u8], opaque_mask: &[bool]) -> Vec<BucketEntr
 
     let n = opaque_mask.len();
     let acc = if n >= 32_768 {
-        let chunk = (n / rayon::current_num_threads().max(2)).clamp(8192, 65536);
+        let chunk = (n / crate::par::current_num_threads().max(2)).clamp(8192, 65536);
         let ranges: Vec<(usize, usize)> = (0..n)
             .step_by(chunk)
             .map(|s| (s, (s + chunk).min(n)))

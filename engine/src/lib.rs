@@ -1,4 +1,5 @@
 pub mod geometry;
+pub mod par;
 pub mod pipeline;
 pub mod render;
 
@@ -6,7 +7,7 @@ pub use geometry::{centerline, circle, curve_fit, line_trace, smooth, topology};
 pub use pipeline::{color, config, detect, preprocess, quantize, surface_reduce};
 pub use render::{extras, gradient, mesh, stack, svg};
 
-use std::time::Instant;
+use crate::par::Instant;
 
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};

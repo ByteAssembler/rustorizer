@@ -3,6 +3,7 @@ members = [
     "engine",
     "services/api",
     "services/cli",
+    "services/wasm",
 ]
 resolver = "2"
 

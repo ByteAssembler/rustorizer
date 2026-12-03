@@ -1140,6 +1140,38 @@
     </div>
   </div>
 
+  <!-- In-browser engine (Rust compiled to WebAssembly). Optional: without a .wasm, Studio falls back to the HTTP API. -->
+  <script type="text/plain" id="engine-worker">
+    let x = null;
+    const dec = new TextDecoder();
+    function put(b) { const p = x.alloc(b.length); new Uint8Array(x.memory.buffer, p, b.length).set(b); return p; }
+    function take() { return dec.decode(new Uint8Array(x.memory.buffer, x.result_ptr(), x.result_len())); }
+    onmessage = async (e) => {
+      const m = e.data;
+      try {
+        if (m.cmd === "init") {
+          x = (await WebAssembly.instantiate(m.wasm, {})).instance.exports;
+          x.version();
+          postMessage({ id: m.id, ok: true, json: take() });
+          return;
+        }
+        const aux = new TextEncoder().encode(m.aux || "");
+        const ip = put(m.bytes), ap = put(aux);
+        let st;
+        const t0 = performance.now();
+        try {
+          st = m.cmd === "palettes" ? x.palettes(ip, m.bytes.length, ap, aux.length)
+                                    : x.vectorize(ip, m.bytes.length, ap, aux.length);
+        } finally { x.dealloc(ip, m.bytes.length); x.dealloc(ap, aux.length); }
+        postMessage({ id: m.id, ok: st === 0, json: take(), ms: performance.now() - t0 });
+      } catch (err) {
+        postMessage({ id: m.id, ok: false, json: JSON.stringify({ error: "engine crashed: " + err.message }) });
+      }
+    };
+  </script>
+  <!-- Filled in by scripts/build-single-html.sh with the base64-encoded .wasm (single-file build). -->
+  <script type="application/octet-stream" id="engine-wasm-b64"></script>
+
   <script>
     const state = {
       file: null,
@@ -1166,7 +1198,100 @@
       el("themeBtn").setAttribute("aria-pressed", isDark ? "true" : "false");
     }
 
+    // ---- Engine: in-browser WebAssembly (preferred) or HTTP API (fallback) ----
+    const Engine = {
+      mode: "api",
+      version: "",
+      worker: null,
+      seq: 0,
+      pending: new Map(),
+      async loadWasmBytes() {
+        const inline = document.getElementById("engine-wasm-b64").textContent.trim();
+        if (inline) {
+          const bin = atob(inline);
+          const out = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          return out;
+        }
+        const res = await fetch("studio.wasm");
+        if (!res.ok || /html/.test(res.headers.get("content-type") || "")) throw new Error("no wasm");
+        return new Uint8Array(await res.arrayBuffer());
+      },
+      async init() {
+        try {
+          const wasm = await this.loadWasmBytes();
+          const src = document.getElementById("engine-worker").textContent;
+          this.worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+          this.worker.onmessage = (e) => {
+            const p = this.pending.get(e.data.id);
+            if (p) { this.pending.delete(e.data.id); p(e.data); }
+          };
+          const r = await this.call({ cmd: "init", wasm });
+          if (!r.ok) throw new Error("init failed");
+          this.version = r.json;
+          this.mode = "wasm";
+        } catch {
+          this.mode = "api";
+          if (this.worker) { this.worker.terminate(); this.worker = null; }
+        }
+      },
+      call(msg) {
+        return new Promise((resolve) => {
+          const id = ++this.seq;
+          this.pending.set(id, resolve);
+          this.worker.postMessage({ ...msg, id });
+        });
+      },
+      // Both return the same JSON shape as POST /v1/vectorize and /v1/palettes.
+      async vectorize(file, options) {
+        if (this.mode === "wasm") {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const r = await this.call({ cmd: "vectorize", bytes, aux: JSON.stringify(options) });
+          const data = JSON.parse(r.json);
+          if (!r.ok) throw new Error(data.error || "Vectorize failed");
+          data.timings.total_ms = r.ms; // wasm has no clock of its own
+          return data;
+        }
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("options", JSON.stringify(options));
+        const res = await fetch("/v1/vectorize", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Vectorize failed");
+        return data;
+      },
+      async palettes(file, counts) {
+        if (this.mode === "wasm") {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const r = await this.call({ cmd: "palettes", bytes, aux: JSON.stringify(counts) });
+          const data = JSON.parse(r.json);
+          if (!r.ok) throw new Error(data.error || "Failed to generate palettes");
+          return data;
+        }
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let bin = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        const res = await fetch("/v1/palettes", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ image_base64: btoa(bin), counts }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to generate palettes");
+        return data;
+      },
+    };
+
     async function checkHealth() {
+      await Engine.init();
+      if (Engine.mode === "wasm") {
+        el("healthPill").textContent = "In-browser engine (WASM) · v" + Engine.version;
+        el("fileSub").textContent = "Runs entirely in your browser, nothing is uploaded";
+        return;
+      }
       try {
         const res = await fetch("/health");
         if (!res.ok) throw new Error();
@@ -1257,12 +1382,7 @@
       el("runBtn").textContent = "Processing…";
 
       try {
-        const fd = new FormData();
-        fd.append("file", state.file);
-        fd.append("options", JSON.stringify(readOptions()));
-        const res = await fetch("/v1/vectorize", { method: "POST", body: fd });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Vectorize failed");
+        const data = await Engine.vectorize(state.file, readOptions());
 
         const doc = data.document;
         state.lastSvg = doc.svg;
@@ -1309,21 +1429,7 @@
       if (!state.file) return;
       el("palBtn").disabled = true;
       try {
-        const buf = await state.file.arrayBuffer();
-        const bytes = new Uint8Array(buf);
-        let bin = "";
-        const chunk = 0x8000;
-        for (let i = 0; i < bytes.length; i += chunk) {
-          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-        }
-        const b64 = btoa(bin);
-        const res = await fetch("/v1/palettes", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ image_base64: b64, counts: [2, 4, 8, 12, 16] }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Failed to generate palettes");
+        const data = await Engine.palettes(state.file, [2, 4, 8, 12, 16]);
         const row = el("candRow");
         row.innerHTML = "";
         data.palettes.forEach((pal) => {

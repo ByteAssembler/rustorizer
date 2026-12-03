@@ -122,6 +122,21 @@ Then open:
 - Website: <http://127.0.0.1:8080>
 - Studio (convert images in the browser): <http://127.0.0.1:8080/studio>
 
+### Browser-only (WebAssembly, no server)
+
+The engine also compiles to WebAssembly, so Studio can run entirely in the browser. Images never leave
+your machine, and the browser sandbox isolates the code. This builds a single, self-contained HTML file:
+
+```bash
+rustup target add wasm32-unknown-unknown
+./scripts/build-single-html.sh
+```
+
+Open `dist/rustorizer-studio.html` (works offline). `dist/studio.wasm` is also written; if it is served
+next to `web/studio.html`, Studio picks it up automatically. Without a `.wasm`, Studio falls back to the
+HTTP API. In the browser the work runs in a Web Worker, single-threaded (no rayon), and produces the same
+SVG as the native build.
+
 ## Self-hosting
 
 ### With Docker
@@ -248,6 +263,7 @@ rustorizer/
     tests/         Integration and benchmark tests
   services/
     api/           HTTP API (vector-api, built with Axum)
+    wasm/          Engine as WebAssembly for the browser
     cli/           Command line and benchmark tool
   web/             Website and Studio (no build step)
   docs/            Architecture notes

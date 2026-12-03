@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use rayon::prelude::*;
+use crate::par::prelude::*;
 
 use crate::color::{ciede2000, BucketEntry, Lab, Rgb8};
 use crate::config::VectorizeConfig;
@@ -152,7 +152,7 @@ fn batch_compact_interior_support(pre: &PreprocessedImage, targets: &[Rgb8]) -> 
         .map(|t| [t.r as i32, t.g as i32, t.b as i32])
         .collect();
 
-    let chunk_rows = (hi / rayon::current_num_threads().max(2)).clamp(32, 256);
+    let chunk_rows = (hi / crate::par::current_num_threads().max(2)).clamp(32, 256);
     let y_starts: Vec<usize> = (1..(hi - 1)).step_by(chunk_rows).collect();
     let partials: Vec<Vec<(u32, u32)>> = y_starts
         .into_par_iter()
